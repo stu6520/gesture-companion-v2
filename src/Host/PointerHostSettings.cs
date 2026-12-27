@@ -5,8 +5,8 @@ namespace GestureCompanionPointerHost;
 
 public sealed class PointerHostSettings
 {
-    public string PinchOpenShortcut { get; set; } = "PageUp";
-    public string PinchCloseShortcut { get; set; } = "PageDown";
+    public string PinchOpenShortcut { get; set; } = "Z";
+    public string PinchCloseShortcut { get; set; } = "Z";
     public string RotateClockwiseShortcut { get; set; } = "Shift+PageDown";
     public string RotateCounterClockwiseShortcut { get; set; } = "Shift+PageUp";
     public string PanDragShortcut { get; set; } = "Space";
@@ -81,7 +81,12 @@ public sealed class PointerHostSettings
 
     public void Normalize()
     {
-        ZoomStepPixels = Math.Clamp(ZoomStepPixels, 1, 60);
+        if (string.Equals(PinchOpenShortcut, "PageUp", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(PinchCloseShortcut, "PageDown", StringComparison.OrdinalIgnoreCase))
+        {
+            PinchOpenShortcut = "Z";
+            PinchCloseShortcut = "Z";
+        }        ZoomStepPixels = Math.Clamp(ZoomStepPixels, 1, 60);
         RotateStepDegrees = Math.Clamp(RotateStepDegrees, 1, 15);
         PanStepPixels = Math.Clamp(PanStepPixels, 1, 60);
         ZoomIntervalMilliseconds = Math.Clamp(ZoomIntervalMilliseconds, 0, 100);

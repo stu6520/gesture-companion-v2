@@ -64,6 +64,7 @@ struct TouchSession
     double maxMovement = 0;
     bool pairValid = false;
     bool zoomInitiated = false;
+    bool scrubZoomActive = false;
     bool rotateInitiated = false;
     UINT32 pairFirst = 0;
     UINT32 pairSecond = 0;
@@ -504,6 +505,30 @@ void EndOneFingerKeyHold()
     g_session.oneFingerHeldKeys.clear();
     g_session.oneFingerKeyHoldActive = false;
 }
+
+void EndScrubZoom()
+{
+    if (!g_session.scrubZoomActive) return;
+    INPUT inputs[2]{}; inputs[0].type = INPUT_MOUSE; inputs[0].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+    inputs[1].type = INPUT_KEYBOARD; inputs[1].ki.wVk = 'Z'; inputs[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(2, inputs, sizeof(INPUT)); g_session.scrubZoomActive = false;
+}
+
+bool BeginScrubZoom(const PointD& point)
+{
+    if (g_session.scrubZoomActive) return true;
+    SetCursorPos(static_cast<int>(std::lround(point.x)), static_cast<int>(std::lround(point.y)));
+    INPUT inputs[2]{}; inputs[0].type = INPUT_KEYBOARD; inputs[0].ki.wVk = 'Z';
+    inputs[1].type = INPUT_MOUSE; inputs[1].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+    if (SendInput(2, inputs, sizeof(INPUT)) != 2) return false;
+    g_session.scrubZoomActive = true; return true;
+}
+
+void UpdateScrubZoom(const PointD& point)
+{
+    if (g_session.scrubZoomActive) SetCursorPos(static_cast<int>(std::lround(point.x)), static_cast<int>(std::lround(point.y)));
+}
+
 void PostKeyComboToWindow(HWND window, const std::vector<WORD>& keys)
 {
     if (window == nullptr || keys.empty())
@@ -1005,6 +1030,7 @@ void ResetPairBaseline()
 {
     if (g_contacts.size() != 2)
     {
+        EndScrubZoom();
         EndPanDrag();
         g_session.pairValid = false;
         return;
@@ -1197,14 +1223,13 @@ void EvaluateManipulation()
     double panStep = 0;
     GetResponseSettings(zoomStep, rotateStep, panStep);
     const PointD centroid = Centroid(g_contacts);
-    const double distance = Distance(first->second, second->second);
     const double angle = AngleDegrees(first->second, second->second);
     g_session.panAccumulatorX = centroid.x - g_session.pairCentroid.x;
     g_session.panAccumulatorY = centroid.y - g_session.pairCentroid.y;
-    g_session.zoomAccumulator = distance - g_session.pairDistance;
+    g_session.zoomAccumulator = g_session.panAccumulatorX;
     g_session.rotateAccumulator = NormalizeAngle(angle - g_session.pairAngle);
 
-    const double zoomStrength = std::abs(g_session.zoomAccumulator) / zoomStep;
+    const double zoomStrength = std::abs(g_session.panAccumulatorX) / zoomStep;
     const double rotateStrength = std::abs(g_session.rotateAccumulator) / rotateStep;
     if (zoomStrength >= 1)
     {
@@ -1225,9 +1250,12 @@ void EvaluateManipulation()
     {
         if (zoomCandidate && (!rotateCandidate || zoomStrength >= rotateStrength))
         {
-            completedStep = FireGesture(
-                g_session.zoomAccumulator > 0 ? Gesture::PinchOpen : Gesture::PinchClose,
-                &centroid);
+            if (BeginScrubZoom(centroid))
+            {
+                UpdateScrubZoom(centroid);
+                g_session.fired = true;
+                completedStep = true;
+            }
         }
         else
         {
@@ -1237,7 +1265,7 @@ void EvaluateManipulation()
         }
     }
 
-    if (!g_session.panDragActive &&
+    if (!g_session.scrubZoomActive && !g_session.panDragActive &&
         (std::abs(g_session.panAccumulatorX) >= panStep ||
          std::abs(g_session.panAccumulatorY) >= panStep))
     {
@@ -1248,6 +1276,7 @@ void EvaluateManipulation()
             completedStep = true;
         }
     }
+    UpdateScrubZoom(centroid);
     UpdatePanDrag(centroid);
     UpdateDebugSnapshot();
     if (completedStep || g_session.panDragActive)
@@ -1261,6 +1290,7 @@ void FinishSession()
     CancelOneFingerHoldTimer();
     EndOneFingerMouseHold();
     EndOneFingerKeyHold();
+    EndScrubZoom();
     EndPanDrag();
     if (!g_session.active)
     {
